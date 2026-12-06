@@ -152,10 +152,17 @@ async function refresh() {
       const bu = el("button", "Mettre à jour", "ghost");
       bu.disabled = d.status !== "en ligne";
       bu.onclick = async () => { await fetch("/api/deployments/" + d.id + "/redeploy", {method: "POST"}); refresh(); };
+      const lab = el("label", undefined, "");
+      lab.style.cssText = "flex-direction:row;align-items:center;gap:4px;font-size:.8rem";
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = !!d.auto_update;
+      cb.disabled = d.status !== "en ligne";
+      cb.onchange = async () => { await fetch("/api/deployments/" + d.id + "/auto", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({enabled: cb.checked})}); refresh(); };
+      lab.append(cb, document.createTextNode("Suivi auto"));
       const bd = el("button", "Supprimer", "danger");
       bd.disabled = ["en cours", "suppression"].includes(d.status);
       bd.onclick = () => remove(d);
-      box.append(bl, bu, bd);
+      box.append(bl, bu, lab, bd);
       tdA.append(box);
       tr.append(tdA);
       rows.append(tr);

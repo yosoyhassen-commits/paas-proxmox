@@ -1,4 +1,4 @@
-import json, os, re, shutil, subprocess, threading, uuid
+import json, os, re, shutil, subprocess, threading, time, uuid
 from datetime import datetime
 from functools import wraps
 from flask import Flask, jsonify, request, Response, send_from_directory, send_from_directory, send_from_directory
@@ -138,6 +138,38 @@ def redeploy_worker(dep_id):
     ok = run_tf(["apply", "-replace=terraform_data.provision", "-auto-approve"], d, log) == 0
     update(dep_id, status="en ligne" if ok else "échec")
 
+def remote_commit(repo, branch):
+    """Dernier commit distant de la branche (None si injoignable)."""
+    try:
+        out = subprocess.run(["git", "ls-remote", repo, "refs/heads/" + branch],
+                             capture_output=True, text=True, timeout=20,
+                             env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.split()[0]
+    except Exception:
+        pass
+    return None
+
+def poll_loop():
+    while True:
+        time.sleep(60)
+        try:
+            with lock:
+                deps = [dict(d) for d in load_state().values()]
+            for d in deps:
+                if d["status"] != "en ligne" or not d.get("auto_update"):
+                    continue
+                head = remote_commit(d["repo_url"], d["branch"])
+                if head is None:
+                    continue
+                if not d.get("commit"):
+                    update(d["id"], commit=head)      # premier relevé
+                elif head != d["commit"]:
+                    update(d["id"], commit=head)
+                    threading.Thread(target=redeploy_worker, args=(d["id"],), daemon=True).start()
+        except Exception:
+            pass
+
 # ---------- Routes ----------
 @app.route("/api/deploy", methods=["POST"])
 @auth_required
@@ -234,6 +266,23 @@ def redeploy(dep_id):
     threading.Thread(target=redeploy_worker, args=(dep_id,), daemon=True).start()
     return jsonify(message="Mise à jour lancée"), 202
 
+@app.route("/api/deployments/<dep_id>/auto", methods=["POST"])
+@auth_required
+def set_auto(dep_id):
+    if not re.match(r"^[0-9a-f]{8}$", dep_id):
+        return jsonify(error="Identifiant invalide"), 400
+    with lock:
+        dep = load_state().get(dep_id)
+    if not dep:
+        return jsonify(error="Introuvable"), 404
+    enabled = bool((request.get_json(silent=True) or {}).get("enabled"))
+    fields = {"auto_update": enabled}
+    if enabled:
+        fields["commit"] = remote_commit(dep["repo_url"], dep["branch"])
+    update(dep_id, **fields)
+    return jsonify(auto_update=enabled), 200
+
 if __name__ == "__main__":
     recover_state()
+    threading.Thread(target=poll_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=5000, threaded=True)

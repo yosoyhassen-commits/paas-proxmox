@@ -77,6 +77,7 @@ Environment=NODE_ENV=production"
     sed -i 's|^DB_CONNECTION=.*|DB_CONNECTION=sqlite|' .env
     sed -i '/^DB_HOST=/d;/^DB_PORT=/d;/^DB_DATABASE=/d;/^DB_USERNAME=/d;/^DB_PASSWORD=/d' .env
     mkdir -p database && touch database/database.sqlite
+    chown -R appuser:appuser "$APP_DIR"
     $AS_APP php artisan key:generate --force
     $AS_APP php artisan migrate --force || true
     chown -R appuser:www-data storage bootstrap/cache database
