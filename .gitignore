@@ -1,4 +1,21 @@
-*.tfstate*
-.terraform/
-terraform.tfvars
+# Secrets et états
 .env
+*.env
+*.tfvars
+*.tfvars.json
+*.tfstate
+*.tfstate.*
+*.bak
+
+# Données de la plateforme (état, déploiements, journaux)
+state.json
+state.json.tmp
+deployments/
+
+# Terraform et Python
+.terraform/
+.terraform-cache/
+venv/
+__pycache__/
+*.pyc
+*.log

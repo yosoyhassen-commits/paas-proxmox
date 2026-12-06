@@ -67,3 +67,16 @@ variable "branch" {
     error_message = "Nom de branche invalide."
   }
 }
+
+variable "machine_type" {
+  type    = string
+  default = "lxc"
+  validation {
+    condition     = contains(["lxc", "vm"], var.machine_type)
+    error_message = "Type de machine non supporté (lxc ou vm)."
+  }
+}
+variable "vm_template_id" {
+  type    = number
+  default = 9000
+}

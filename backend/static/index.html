@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini PaaS privé</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--text:#1d2433;--muted:#6b7385;--border:#dde2ea;--primary:#2f6fed;--danger:#d64545;--ok:#1e9e5a;--warn:#d98a00}
+@media (prefers-color-scheme:dark){:root{--bg:#12161d;--card:#1b212b;--text:#e6e9ef;--muted:#8d96a8;--border:#2c3442;--primary:#5b8cff;--danger:#ef6b6b;--ok:#3ec97e;--warn:#f0a62b}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text)}
+header{padding:16px 24px;border-bottom:1px solid var(--border);background:var(--card)}
+header h1{margin:0;font-size:1.25rem}
+header p{margin:4px 0 0;color:var(--muted);font-size:.9rem}
+main{max-width:1000px;margin:0 auto;padding:20px;display:grid;gap:20px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px}
+.card h2{margin:0 0 14px;font-size:1.05rem}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+label{display:flex;flex-direction:column;gap:5px;font-size:.85rem;color:var(--muted)}
+input,select{padding:9px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:.95rem}
+.wide{grid-column:1/-1}
+button{padding:9px 16px;border:0;border-radius:6px;background:var(--primary);color:#fff;font-size:.95rem;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+button.danger{background:var(--danger)}
+button.ghost{background:transparent;color:var(--primary);border:1px solid var(--border)}
+#msg{grid-column:1/-1;font-size:.9rem;min-height:1.2em}
+.err{color:var(--danger)}.good{color:var(--ok)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+a{color:var(--primary)}
+.badge{padding:3px 10px;border-radius:999px;font-size:.78rem;color:#fff}
+.b-en-ligne{background:var(--ok)}
+.b-en-cours,.b-suppression,.b-en-attente{background:var(--warn)}
+.b-échec,.b-échec-suppression{background:var(--danger)}
+.actions{display:flex;gap:8px}
+.empty{color:var(--muted);padding:10px 0}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);padding:20px;z-index:10}
+#modal .box{max-width:900px;margin:0 auto;height:100%;display:flex;flex-direction:column;background:var(--card);border-radius:10px;padding:16px}
+#modal .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#logs{flex:1;overflow:auto;background:#0d1117;color:#c9d1d9;padding:12px;border-radius:6px;font-size:.8rem;margin:0;white-space:pre-wrap}
+@media (max-width:600px){main{padding:12px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mini PaaS privé</h1>
+  <p>Déployez une application depuis un dépôt GitHub, sans administrer de serveur.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Nouveau déploiement</h2>
+    <form id="form">
+      <label>Nom de l'application
+        <input name="name" required pattern="[a-z][a-z0-9\-]{1,30}" placeholder="mon-app" title="Minuscules, chiffres, tirets (2 à 31 caractères)">
+      </label>
+      <label>Type de machine
+        <select name="machine_type">
+          <option value="lxc">Conteneur LXC</option>
+          <option value="vm">Machine virtuelle (KVM)</option>
+        </select>
+      </label>
+      <label>Framework
+        <select name="framework">
+          <option value="flask">Flask</option>
+          <option value="django">Django</option>
+          <option value="nodejs">Node.js</option>
+          <option value="laravel">Laravel</option>
+          <option value="static">Site statique</option>
+        </select>
+      </label>
+      <label>Taille
+        <select name="size">
+          <option value="small">Petite (1 CPU, 512 Mo, 4 Go)</option>
+          <option value="medium">Moyenne (1 CPU, 1 Go, 6 Go)</option>
+          <option value="large">Grande (2 CPU, 2 Go, 8 Go)</option>
+        </select>
+      </label>
+      <label class="wide">URL du dépôt GitHub
+        <input name="repo_url" required placeholder="https://github.com/utilisateur/projet">
+      </label>
+      <label>Branche
+        <input name="branch" value="main" required>
+      </label>
+      <div style="display:flex;align-items:end"><button id="submit" type="submit">Déployer</button></div>
+      <div id="msg"></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Applications</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Nom</th><th>Statut</th><th>Adresse</th><th>Machine</th><th>Framework</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div id="empty" class="empty" style="display:none">Aucune application pour le moment.</div>
+  </section>
+</main>
+
+<div id="modal">
+  <div class="box">
+    <div class="head"><strong id="modal-title">Journal</strong><button class="ghost" id="close">Fermer</button></div>
+    <pre id="logs"></pre>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let logId = null;
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/deployments");
+    const list = await r.json();
+    const rows = $("#rows");
+    rows.replaceChildren();
+    $("#empty").style.display = list.length ? "none" : "block";
+    list.sort((a, b) => b.created.localeCompare(a.created));
+    for (const d of list) {
+      const tr = document.createElement("tr");
+      tr.append(el("td", d.name));
+
+      const tdS = document.createElement("td");
+      tdS.append(el("span", d.status, "badge b-" + d.status.replace(/ /g, "-")));
+      tr.append(tdS);
+
+      const tdU = document.createElement("td");
+      if (d.status === "en ligne") {
+        const a = el("a", d.url);
+        a.href = d.url; a.target = "_blank"; a.rel = "noopener";
+        tdU.append(a);
+      } else { tdU.textContent = d.ip; }
+      tr.append(tdU);
+
+      tr.append(el("td", d.machine_type.toUpperCase()));
+      tr.append(el("td", d.framework));
+
+      const tdA = document.createElement("td");
+      const box = el("div", undefined, "actions");
+      const bl = el("button", "Journal", "ghost");
+      bl.onclick = () => openLogs(d);
+      const bu = el("button", "Mettre à jour", "ghost");
+      bu.disabled = d.status !== "en ligne";
+      bu.onclick = async () => { await fetch("/api/deployments/" + d.id + "/redeploy", {method: "POST"}); refresh(); };
+      const bd = el("button", "Supprimer", "danger");
+      bd.disabled = ["en cours", "suppression"].includes(d.status);
+      bd.onclick = () => remove(d);
+      box.append(bl, bu, bd);
+      tdA.append(box);
+      tr.append(tdA);
+      rows.append(tr);
+    }
+  } catch (e) { /* serveur injoignable : on réessaiera */ }
+}
+
+$("#form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = $("#msg"), btn = $("#submit");
+  const data = Object.fromEntries(new FormData(ev.target));
+  btn.disabled = true; msg.className = ""; msg.textContent = "Envoi...";
+  try {
+    const r = await fetch("/api/deploy", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)
+    });
+    const j = await r.json();
+    if (r.ok) {
+      msg.className = "good"; msg.textContent = "Déploiement lancé (" + j.ip + ").";
+      ev.target.name.value = ""; ev.target.repo_url.value = "";
+    } else { msg.className = "err"; msg.textContent = j.error || "Erreur."; }
+  } catch (e) { msg.className = "err"; msg.textContent = "Serveur injoignable."; }
+  btn.disabled = false;
+  refresh();
+});
+
+async function remove(d) {
+  if (!confirm("Supprimer « " + d.name + " » et détruire sa machine ?")) return;
+  const r = await fetch("/api/deployments/" + d.id, {method: "DELETE"});
+  if (!r.ok) alert((await r.json()).error || "Erreur");
+  refresh();
+}
+
+async function loadLogs() {
+  if (!logId) return;
+  const r = await fetch("/api/deployments/" + logId + "/logs");
+  const j = await r.json();
+  const pre = $("#logs");
+  const bottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+  pre.textContent = j.logs || "(journal vide)";
+  if (bottom) pre.scrollTop = pre.scrollHeight;
+}
+function openLogs(d) {
+  logId = d.id;
+  $("#modal-title").textContent = "Journal : " + d.name;
+  $("#modal").style.display = "block";
+  loadLogs().then(() => { $("#logs").scrollTop = $("#logs").scrollHeight; });
+}
+$("#close").onclick = () => { logId = null; $("#modal").style.display = "none"; };
+
+refresh();
+setInterval(refresh, 10000);
+setInterval(loadLogs, 5000);
+</script>
+</body>
+</html>
